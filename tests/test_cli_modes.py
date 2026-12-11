@@ -14,6 +14,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class CliModeTests(unittest.TestCase):
+    def test_help_lists_only_sop_pipeline_commands(self):
+        result = subprocess.run([sys.executable, "-m", "mental_wellness_sop_pipeline", "--help"],
+                                cwd=ROOT, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ingest", result.stdout)
+        self.assertIn("run", result.stdout)
+        self.assertIn("audit", result.stdout)
+        self.assertIn("demo", result.stdout)
+        self.assertNotIn("assess", result.stdout)
+
     def test_ingest_exposes_source_version_and_supersedes_metadata(self):
         result = subprocess.run([sys.executable, "-m", "mental_wellness_sop_pipeline", "ingest", "--help"],
                                 cwd=ROOT, capture_output=True, text=True, timeout=30)

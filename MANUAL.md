@@ -11,7 +11,7 @@ python -m pip install -r requirements-mock.txt
 python -m unittest discover -s tests -v
 ```
 
-On macOS/Linux, activate with `source .venv/bin/activate`. The mock workflow uses the standard library, so dependency installation can be omitted if desired. `requirements.txt` installs optional real retrieval and Groq dependencies; `requirements-rag.in` and `requirements-groq.in` show those groups. They are not exact locks. Package-index access blocked resolver verification in the current environment. No live integration should be considered installed or tested based on offline mock tests.
+On macOS/Linux, activate with `source .venv/bin/activate`. The mock workflow uses the standard library, so dependency installation can be omitted if desired. `requirements.txt` installs optional real retrieval and Groq dependencies; `requirements-rag.in` and `requirements-groq.in` show those groups. They declare version ranges rather than a fully resolved lock.
 
 ## 2. Source ingestion and metadata
 
@@ -90,8 +90,7 @@ Groq receives chapter prompts and retrieved excerpts. Source text is treated as 
 - Empty retrieval: expected evidence-gap chapters and a hold/reject; add verified sources and rerun. Do not fill missing contacts or emergency procedures from model memory.
 - Citation validation uses exact quote membership and lexical/polarity overlap. It cannot prove semantic entailment, clinical correctness, legal compliance, or source authenticity.
 - No real institutional source corpus, legal/clinical review, security assessment, or qualified human approval is bundled.
-- The source-code default has 12 chapters; earlier discussion mentioned 13 but the authoritative design was unavailable. No exact comparison or thirteenth chapter is claimed.
-- Exact pinned dependency lock files are incomplete because package-index access was blocked; no package versions have been fabricated.
+- Source authority and validity metadata are operator-supplied and must be independently verified before use.
 
 ## 6. Release package
 
@@ -101,4 +100,4 @@ After your final local commit and a clean working tree, create the ZIP:
 python scripts/package_release.py --output .\dist\mental_wellness_sop_pipeline.zip
 ```
 
-It packages only the exact commit with `git archive`, adds `COMMIT_SHA.txt` and `RELEASE_MANIFEST.json`, validates the archive, and writes the `.sha256` sidecar. The project currently has no Git metadata, so initialize/commit it yourself first. Never publish secrets, personal source data or downloaded model artifacts.
+It packages only the exact commit with `git archive`, adds `COMMIT_SHA.txt` and `RELEASE_MANIFEST.json`, validates the archive, and writes the `.sha256` sidecar. Run it after committing all intended changes and confirming the working tree is clean. Never publish secrets, personal source data, or downloaded model artifacts.

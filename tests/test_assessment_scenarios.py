@@ -1,4 +1,4 @@
-"""Executable fault scenarios required by the supplied internship assessment."""
+"""Deterministic fault-injection scenarios for the SOP workflow."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -45,7 +45,7 @@ class StaticRetriever:
 
 
 class FaultProvider:
-    provider_name = "assessment_fault_provider"
+    provider_name = "fault_injection_test_provider"
     model = "deterministic-test-double"
     prompt_version = "test-v1"
 

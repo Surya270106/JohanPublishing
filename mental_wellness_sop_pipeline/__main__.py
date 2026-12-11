@@ -1,9 +1,8 @@
-"""CLI for indexing corpora, generating SOP drafts, and preserving legacy assess."""
+"""CLI for indexing evidence and generating/auditing SOP drafts."""
 
 import argparse
 from datetime import date
 import json
-import os
 from pathlib import Path
 import sys
 
@@ -60,12 +59,6 @@ def main() -> None:
     demo_cmd = commands.add_parser("demo", help="Run the complete deterministic mock pipeline on synthetic fixtures")
     demo_cmd.add_argument("--output", type=Path, default=Path("demo_output"))
 
-    assess_cmd = commands.add_parser("assess", help="Legacy evidence report command; requires real BGE/FAISS index")
-    assess_cmd.add_argument("--rubric", type=Path, default=Path(__file__).resolve().parent.parent / "rubric.json")
-    assess_cmd.add_argument("--store", type=Path, default=Path("workspace"))
-    assess_cmd.add_argument("--output", type=Path, default=Path("assessment.json"))
-    assess_cmd.add_argument("--top-k", type=int, default=5)
-
     args = parser.parse_args()
     if args.command == "ingest":
         from .ingest import ingest
@@ -108,20 +101,6 @@ def main() -> None:
         report = audit_package(args.input, args.output, args.rubric)
         print(json.dumps(report, indent=2))
         return
-
-    # Preserve DocMind-derived legacy retrieval-and-reporting functionality.
-    from .assessment import assess
-    retriever = HybridRetriever(args.store)
-    client = None
-    if os.getenv("GROQ_API_KEY"):
-        from openai import OpenAI
-        client = OpenAI(api_key=os.environ["GROQ_API_KEY"], base_url="https://api.groq.com/openai/v1")
-    rubric = json.loads(args.rubric.read_text(encoding="utf-8"))
-    report = assess(rubric, retriever, args.top_k, client)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"Wrote {report['review_mode']} report to {args.output.resolve()}")
-
 
 if __name__ == "__main__":
     main()

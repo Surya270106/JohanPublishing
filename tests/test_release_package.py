@@ -14,12 +14,14 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED = (
     "README.md", "MANUAL.md", ".env.example", "requirements-mock.txt", "requirements-rag.in",
-    "requirements-groq.in", "requirements.txt", "engineering_rubric.json", "publication_rubric.json",
-    "mental_wellness_sop_pipeline/__init__.py", "tests/test_workflow.py",
-    "docs/ASSESSMENT_TRACEABILITY.md", "docs/SECTION_1_DESIGN.md", "docs/FINAL_VERIFICATION_REPORT.md",
-    "docs/SECTION_3_FAILURE_ANALYSIS.md", "docs/ADR/ADR-0001-hybrid-corpora.md",
-    "submission/GOOGLE_FORM_ANSWERS.md", "submission/DEMO_VIDEO_SCRIPT.md", "sample_corpus_sources.json",
-    "THIRD_PARTY_NOTICES.md",
+    "requirements-groq.in", "requirements.txt", "publication_rubric.json",
+    "mental_wellness_sop_pipeline/__init__.py", "mental_wellness_sop_pipeline/__main__.py",
+    "tests/test_workflow.py", "tests/test_assessment_scenarios.py",
+    "docs/ARCHITECTURE.md", "docs/ADR/ADR-0001-hybrid-corpora.md",
+    "docs/ADR/ADR-0002-provider-separation.md", "docs/ADR/ADR-0003-provenance-citations.md",
+    "docs/ADR/ADR-0004-checkpoint-resume.md", "docs/ADR/ADR-0005-independent-audit.md",
+    "docs/THIRD_PARTY_NOTICES.md", "sample_corpus_sources.json",
+    "sample_sops/sample_support_sop.md",
 )
 
 

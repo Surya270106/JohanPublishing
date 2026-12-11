@@ -163,22 +163,8 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(result["audit"]["publication_decision"], "reject")
             self.assertIn("synthetic_fixture_source_used_for_publication", result["audit"]["hard_fails"])
 
-    def test_rubric_totals_and_assessment_traceability(self):
+    def test_publication_rubric_weights_sum_to_100(self):
         root = Path(__file__).resolve().parents[1]
-        rubric = json.loads((root / "engineering_rubric.json").read_text(encoding="utf-8"))
-        matrix = json.loads((root / "assessment_traceability.json").read_text(encoding="utf-8"))
-        self.assertEqual(rubric["official_status"], "inferred; not Johan Brown Publishing's official rubric")
-        self.assertEqual(sum(item["points"] for item in rubric["criteria"]), 45)
-        self.assertEqual(sum(item["points"] for item in rubric["criteria"] if item["id"].startswith("rag_")), 5)
-        self.assertEqual({item["id"]: item["points"] for item in rubric["criteria"]}["rag_four_corpora"], 5)
-        self.assertEqual({section["id"]: section["points"] for section in matrix["sections"]},
-                         {"section_1": 30, "section_2": 45, "section_3": 25})
-        self.assertEqual({section["id"]: section.get("rag_points", 0)
-                          for section in matrix["sections"]},
-                         {"section_1": 5, "section_2": 5, "section_3": 0})
-        self.assertEqual(len(matrix["section_2_fault_scenarios"]), 13)
-        self.assertTrue(all(item["implementation"] and item["tests"] and item["acceptance"]
-                            for section in matrix["sections"] for item in section["requirements"]))
         pub = json.loads((root / "publication_rubric.json").read_text(encoding="utf-8"))
         self.assertEqual(sum(pub["weights"].values()), 100)
 
@@ -197,21 +183,6 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(additions, [])
         self.assertTrue(changed)
         self.assertEqual(merged[0]["authority_rank"], 4)
-
-    def test_legacy_llm_positive_result_needs_supported_rationale(self):
-        from mental_wellness_sop_pipeline.assessment import _review
-        class Message:
-            content = json.dumps({"status": "met", "rationale": "This policy gives therapy.", "citations": ["src-1"]})
-        class Client:
-            class chat:
-                class completions:
-                    @staticmethod
-                    def create(**kwargs):
-                        return type("Response", (), {"choices": [type("Choice", (), {"message": Message()})()]})()
-        evidence = [{"source_id": "src-1", "filename": "sample.md", "page": 1,
-                     "chunk_index": 0, "quote": source().text}]
-        with self.assertRaisesRegex(ValueError, "support validation"):
-            _review({"id": "roles"}, evidence, Client(), "test")
 
     def test_interrupt_persists_progress_and_resume_skips_completed_chapters(self):
         with tempfile.TemporaryDirectory() as tmp:

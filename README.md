@@ -1,64 +1,222 @@
 # Mental Wellness SOP Pipeline
 
-Standalone assessment prototype that retrieves from four separated evidence corpora, drafts a structured 12-chapter SOP, preserves citations and page/section provenance, checkpoints chapter work, and runs an independent publication audit. It has no runtime import or data dependency on DocMind or Forge. It does not create clinical guidance or approve policy.
+A standalone Python pipeline that retrieves policy evidence, drafts a structured 12-chapter mental-wellness support SOP, preserves citations and provenance, and produces an independent audit report. The default mock workflow runs locally without API credentials or downloaded model weights.
 
-## Quick start (Python 3.11+)
+## What the pipeline does
 
-The mock path and offline suite use only the Python standard library:
+For each chapter, the workflow selects eligible evidence from chapter-routed corpora, asks a provider for structured chapter output, validates its citations, and saves the chapter with an atomic checkpoint. It continues after chapter failures, can resume compatible runs, and audits the assembled SOP before returning a publication decision.
+
+The built-in demo uses synthetic fixture records. It creates complete chapter artifacts, then the audit rejects publication because those sources are synthetic. This rejection is expected; the demo is not institutional or clinical guidance.
+
+## Implemented capabilities
+
+- Typed chapter, research, and writer contracts with deterministic orchestration.
+- Four corpus categories with source authority, jurisdiction, validity dates, version, and supersession metadata.
+- Offline lexical retrieval for mock runs; optional BGE/FAISS plus BM25 reciprocal-rank fusion for hybrid retrieval.
+- Deterministic `MockProvider` and a separately configured optional Groq provider.
+- Section- and claim-level citations with source ID, quote, filename, page, and section provenance where available.
+- Independent weighted publication audit with hard-fail gates.
+- Per-chapter checkpoints, bounded retries, resume fingerprints, targeted repair, and preservation of previous chapter artifacts.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    CLI[CLI<br/>__main__.py] --> ORCH[Workflow orchestrator<br/>workflow.py]
+    ORCH --> RESEARCH[Research agent<br/>agents.py]
+    RESEARCH --> RETRIEVAL[Retrieval component]
+    subgraph SOURCES[Evidence corpora]
+      LEGAL[Legal / regulatory]
+      HEALTH[Public-health guidance]
+      OPS[Institutional operations]
+      TEMPLATES[Approved templates]
+    end
+    LEGAL --> RETRIEVAL
+    HEALTH --> RETRIEVAL
+    OPS --> RETRIEVAL
+    TEMPLATES --> RETRIEVAL
+    RETRIEVAL --> RESEARCH
+    RESEARCH --> WRITER[Writer agent<br/>agents.py]
+    subgraph PROVIDERS[Provider boundary]
+      MOCK[Deterministic MockProvider]
+      GROQ[Optional GroqProvider]
+    end
+    WRITER --> MOCK
+    WRITER --> GROQ
+    MOCK --> WRITER
+    GROQ --> WRITER
+    WRITER --> VALIDATE[Evidence / schema validator<br/>agents.py + models.py]
+    VALIDATE --> CHECKPOINT[Per-chapter artifact<br/>and checkpoint]
+    CHECKPOINT --> ASSEMBLE[SOP assembly<br/>workflow.py]
+    ASSEMBLE --> AUDIT[Independent publication audit<br/>audit.py]
+    AUDIT --> DECISION[Publish-eligible / hold / reject]
+    DECISION --> HUMAN[Qualified human approval]
+    classDef corpus fill:#e7f1ff,stroke:#3572b0,color:#10253a;
+    classDef provider fill:#fff0db,stroke:#bd7013,color:#402900;
+    class LEGAL,HEALTH,OPS,TEMPLATES corpus;
+    class MOCK,GROQ provider;
+```
+
+Detailed component contracts and data boundaries are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Operational commands and configuration are in [MANUAL.md](MANUAL.md).
+
+## End-to-end workflow
+
+```mermaid
+flowchart TD
+    START[CLI invocation] --> CONFIG[Load CLI options and provider]
+    CONFIG --> RESUME{Resume requested?}
+    RESUME -- Yes --> FINGERPRINT[Check run fingerprint and artifact hashes]
+    FINGERPRINT -->|Mismatch| REFUSE[Reject resume; preserve checkpoint]
+    FINGERPRINT -->|Match| LOOP[Process pending chapters; skip completed]
+    RESUME -- No --> LOOP
+    LOOP --> RESEARCH[Retrieve chapter evidence]
+    RESEARCH --> EVIDENCE[Filter eligible evidence and instruction-like text]
+    EVIDENCE --> WRITER[Generate structured chapter]
+    WRITER --> VALIDATE[Validate schema and citation provenance]
+    VALIDATE -->|Invalid / provider error| RETRY{Attempts remain?}
+    RETRY -- Yes --> WRITER
+    RETRY -- No --> FAILED[Mark chapter failed; retain other chapters]
+    VALIDATE -->|Valid| SAVE[Persist chapter artifact and checkpoint]
+    SAVE --> MORE{More chapters?}
+    FAILED --> MORE
+    MORE -- Yes --> LOOP
+    MORE -- No --> ASSEMBLE[Assemble completed chapters]
+    ASSEMBLE --> MODE{Audit requested?}
+    MODE -- No --> NOTRUN[Record audit not run]
+    MODE -- Yes --> AUDIT[Run independent SOP audit]
+    AUDIT --> HARDFAIL{Hard failure?}
+    HARDFAIL -- Yes --> REJECT[Reject publication]
+    HARDFAIL -- No --> SCORE{Meets configured threshold?}
+    SCORE -- No --> HOLD[Hold for correction]
+    SCORE -- Yes --> ELIGIBLE[Eligible for human review]
+    NOTRUN --> END[Write SOP JSON / Markdown]
+    REJECT --> END
+    HOLD --> END
+    ELIGIBLE --> HUMAN[Qualified human approval remains required]
+```
+
+An exhausted chapter retry marks the run partial or blocked; unaffected chapter work continues. Resume rejects changed provider/model/prompt, evidence, jurisdiction, as-of date, template, or rubric fingerprints. A machine `publish` result means eligible for human review only.
+
+## Retrieval and evidence
+
+The four registries are kept separate and routed by chapter. Metadata filters are applied before ranking; a source ID alone is not treated as evidence that a claim is supported.
+
+```mermaid
+flowchart LR
+    subgraph CORPORA[Retrieved evidence]
+      C1[Legal / regulatory]
+      C2[Public-health guidance]
+      C3[Institutional operations]
+      C4[Approved templates]
+    end
+    C1 --> FILTER[Corpus route + authority + jurisdiction + date + validity + supersession filters]
+    C2 --> FILTER
+    C3 --> FILTER
+    C4 --> FILTER
+    FILTER --> CHOICE{Retrieval mode}
+    CHOICE -->|Offline mock| LEX[CorpusRegistry lexical match]
+    CHOICE -->|Optional hybrid| DENSE[BGE embeddings + FAISS]
+    CHOICE -->|Optional hybrid| SPARSE[BM25]
+    DENSE --> RRF[Reciprocal Rank Fusion]
+    SPARSE --> RRF
+    LEX --> META[Top-k chunks + provenance metadata]
+    RRF --> META
+    META --> WRITER[Writer receives bounded evidence]
+    META --> AUDITOR[Audit checks cited source and chapter-local evidence]
+```
+
+Lexical retrieval is the credential-free mock path. The hybrid path requires optional packages and BGE model weights; it was not exercised in the offline verification run. Citation checks use exact quote membership and lexical/polarity heuristics. They do not prove semantic entailment, source authenticity, legal compliance, or clinical correctness.
+
+## Quick start
+
+Python 3.11 or newer is recommended. From a clone:
 
 ```powershell
+git clone https://github.com/Surya270106/JohanPublishing.git
+cd JohanPublishing
 python -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install -r requirements-mock.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements-mock.txt
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m mental_wellness_sop_pipeline demo --output .\demo_output
+```
+
+POSIX setup uses `python3 -m venv .venv`, `source .venv/bin/activate`, then the same `python -m pip`, test, and demo commands. `requirements-mock.txt` has no third-party packages; the workflow and suite use the Python standard library by default.
+
+Inspect `demo_output/SOP.md`, `demo_output/sop.json`, `demo_output/audit.json`, and `demo_output/checkpoint.json`. The audit must reject the demo's synthetic sources.
+
+## CLI commands
+
+The commands below use the synthetic registry bundled for offline evaluation. Create it once before running the `run` examples. The resulting audit must reject the synthetic sources.
+
+```powershell
+New-Item -ItemType Directory -Force .\workspace | Out-Null
+Copy-Item .\sample_corpus_sources.json .\workspace\meta.json
+```
+
+These commands run against the bundled fixture. `ingest --help` checks the CLI interface; actual document ingestion requires an operator source file plus the optional parsing/embedding dependencies described in [MANUAL.md](MANUAL.md).
+
+```text
+python -m mental_wellness_sop_pipeline --help
+python -m mental_wellness_sop_pipeline ingest --help
+python -m mental_wellness_sop_pipeline demo --output demo_output
+python -m mental_wellness_sop_pipeline run --provider mock --retrieval lexical --store workspace --output output --mode both
+python -m mental_wellness_sop_pipeline run --provider mock --retrieval lexical --store workspace --output generate_output --mode generate-only
+python -m mental_wellness_sop_pipeline run --output output --mode audit-only
+python -m mental_wellness_sop_pipeline audit --input output/sop.json --output output/audit.json
+python -m mental_wellness_sop_pipeline run --provider mock --retrieval lexical --store workspace --output output --resume
+python -m mental_wellness_sop_pipeline run --provider mock --retrieval lexical --store workspace --output output --resume --repair-chapter roles_responsibilities
+```
+
+`run` defaults to `--provider mock`, `--retrieval auto`, two attempts, global jurisdiction, and both generation and audit. `auto` selects lexical retrieval for mock and hybrid retrieval for Groq. `run` expects a registry at `<store>/meta.json`; use verified, appropriately authorized sources for operational work. See [MANUAL.md](MANUAL.md) for source metadata and mode details.
+
+## Output structure
+
+```text
+output/
+├── chapters/<chapter-id>.json
+├── chapters/history/<chapter-id>-<hash>.json
+├── checkpoint.json
+├── SOP.md
+├── sop.json
+└── audit.json
+```
+
+Failed chapters are not inserted as completed chapters in the assembled SOP. The audit rejects an incomplete package.
+
+## Testing
+
+Run the offline suite with:
+
+```powershell
 python -m unittest discover -s tests -v
-python -m mental_wellness_sop_pipeline demo --output .\demo_output
 ```
 
-POSIX activation is `source .venv/bin/activate`. The mock demo uses synthetic fixtures; its audit must reject publication. That is expected and is not an approved institutional or clinical SOP.
+The suite covers deterministic generation, retrieval policy, citations, checkpoint/resume, CLI modes, failure injection, clean extraction, and packaging. `test_real_integrations.py` contains separate opt-in BGE/FAISS/BM25 and live Groq tests; those integrations are not part of the offline mock result and require packages, model weights, flags, and (for Groq) an API key.
 
-Run the mock on an operator-created metadata store:
+Latest local verification: 48 tests run, 46 passed, 2 skipped, 0 failed. The two skipped tests are the opt-in real BGE/FAISS/BM25 and live Groq checks; neither integration is claimed as verified.
 
-```powershell
-python -m mental_wellness_sop_pipeline run --provider mock --retrieval lexical --store .\workspace --output .\output --mode both
+## Project structure
+
+```text
+mental_wellness_sop_pipeline/
+├── mental_wellness_sop_pipeline/   # CLI, ingestion, retrieval, agents, audit, workflow
+├── tests/                           # Offline, extraction, packaging, and opt-in integrations
+├── sample_sops/                     # Clearly synthetic structure example
+├── sample_corpus_sources.json       # Synthetic demo evidence
+├── docs/ARCHITECTURE.md             # Component and data-flow details
+├── docs/ADR/                        # Five architecture decision records
+├── docs/THIRD_PARTY_NOTICES.md
+├── scripts/package_release.py
+├── publication_rubric.json
+├── requirements*.txt / *.in
+├── README.md
+└── MANUAL.md
 ```
 
-See [MANUAL.md](MANUAL.md) for ingestion, modes, resume, repair, optional integrations, CLI defaults and troubleshooting. See [the final verification report](docs/FINAL_VERIFICATION_REPORT.md) for commands actually run and exact passed/skipped status.
+## Configuration
 
-## Architecture and evidence controls
+The mock path requires no credentials. Optional Groq configuration uses `GROQ_API_KEY` and `GROQ_MODEL` from a local `.env` file; `.env.example` contains names only. Optional BGE/FAISS/BM25 and parsing packages are declared in `requirements-rag.in`; Groq packages are in `requirements-groq.in`. `requirements.txt` combines the optional groups. These files specify version ranges, not a resolver-generated lock.
 
-The deterministic mock writer and optional Groq writer share typed chapter contracts. Research selects chapter-routed corpora and filters by authority, publication/effective dates, jurisdiction, validity and supersession. Optional live retrieval uses BGE embeddings, FAISS, BM25 and reciprocal-rank fusion; offline retrieval uses deterministic lexical matching. The independent audit checks each section and claim against both the global catalog and the same chapter's retrieved evidence, then applies weighted checks and hard-fail gates. Citations are validated with exact quote and lexical/polarity heuristics; this is not semantic entailment verification. All machine decisions require qualified human approval before any real use.
+## Human review and publication approval
 
-The current default is the source-code-defined 12-chapter template in `mental_wellness_sop_pipeline/workflow.py`. It is editable in source code; no genuine external chapter-template configuration is implemented. Prior discussion referred to 13 chapters, but its authoritative Section 1 design is absent, so the count difference is documented and the chapter-by-chapter comparison remains blocked. No thirteenth chapter is invented.
-
-## Assessment scores
-
-- Assessment Section 1: **30 points**, including **5 RAG points**.
-- Assessment Section 2: **45 points**, including **5 RAG points**. The detailed engineering allocation in `engineering_rubric.json` is an **inferred engineering rubric**, not Johan Brown Publishing's official item weights.
-- Assessment Section 3: **25 points**.
-- SOP publication audit: a separate configurable **100-point** project rubric in `publication_rubric.json`; it is not an assessment score or external professional standard. Hard failures override its numeric score.
-
-The supplied brief gives section totals and requirement IDs but not the exact Google Form URL or full verbatim question text. The answer pack preserves the IDs and known prompts without claiming to reproduce missing text.
-
-## Dependencies and integrations
-
-`requirements-mock.txt` is intentionally empty of third-party dependencies. Optional real retrieval dependencies are listed in `requirements-rag.in`; optional Groq dependencies are in `requirements-groq.in`; `requirements.txt` combines them. These are ranges, not lock files. The verification environment could not reach its package index, so an exact resolver-generated pinned lock and clean dependency installation remain unverified and are not claimed.
-
-Real BGE/FAISS/BM25 and live Groq integrations are opt-in tests; they were skipped unless their documented environment flags, installed packages/model and credentials are supplied. No live Groq call or downloaded BGE model is represented as verified. See `.env.example` for variable names only; never commit real credentials.
-
-## Release preparation
-
-After your final local commit, run from the repository root:
-
-```powershell
-python scripts/package_release.py --output .\dist\mental_wellness_sop_pipeline.zip
-```
-
-The script requires a clean Git tree and packages `git archive HEAD`, inserts the exact full commit SHA and a file manifest into the ZIP, verifies extraction/integrity, and writes a `.sha256` sidecar. It is tested in temporary local Git repositories. This project folder currently has no Git metadata; make your own commit before packaging. No GitHub URL, commit hash, ZIP URL or video URL has been fabricated. See [submission answers](submission/GOOGLE_FORM_ANSWERS.md), [demo script](submission/DEMO_VIDEO_SCRIPT.md), [design](docs/SECTION_1_DESIGN.md), and [failure analysis](docs/SECTION_3_FAILURE_ANALYSIS.md).
-
-## AI development disclosure
-
-OpenAI Codex (GPT-6 in the Codex environment) assisted with code edits, review and documentation. Runtime default is the deterministic `MockProvider`, not an LLM. The optional configured runtime provider is Groq via the OpenAI-compatible SDK; live credentials/call were not used in verification. The configured embedding model is `BAAI/bge-small-en-v1.5`; its real download/index/search path was not run in verification. Confirm this development-tool disclosure before submission if your account/session model label differs.
-
-## Attribution and license status
-
-Selected parsing and hybrid-retrieval patterns were adapted from the user's DocMind V2 project into this independent package, with attribution in source. No DocMind or Forge codebase, database, configuration, model cache, or runtime dependency is included. The inspected DocMind checkout did not expose a LICENSE/NOTICE file, so redistribution rights for adapted code remain unconfirmed; obtain the applicable license/permission before public release. This package does not infer a license.
+The weighted audit emits `publish`, `hold`, or `reject`; hard failures override its score. `publish` means only that configured automated checks passed. A qualified human must verify source authority, local applicability, contacts, clinical/legal requirements, and the final text before any SOP is used or released. The mock demo is synthetic and must be rejected.

@@ -1,5 +1,4 @@
 """Verify the standalone ZIP layout can execute its offline demo after extraction."""
-import os
 import json
 from pathlib import Path
 import subprocess
