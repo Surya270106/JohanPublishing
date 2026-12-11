@@ -1,0 +1,14 @@
+{
+  "title": "Mental wellness support SOP review",
+  "version": "1.0",
+  "criteria": [
+    {"id": "roles", "name": "Roles and responsibilities", "description": "Named roles, scope of responsibility, and handoffs for providing mental wellness support."},
+    {"id": "consent", "name": "Consent and choice", "description": "How people are informed, can choose or decline support, and give consent where applicable."},
+    {"id": "privacy", "name": "Privacy and confidentiality", "description": "How sensitive information is handled, who may access it, and when information may need to be shared."},
+    {"id": "risk_escalation", "name": "Urgent concern escalation", "description": "Steps, responsible contacts, and escalation routes when an urgent safety concern is identified."},
+    {"id": "referrals", "name": "Referral pathways", "description": "How people are connected to qualified internal or external support, including follow-up ownership."},
+    {"id": "accessibility", "name": "Accessibility and inclusion", "description": "How support accounts for language, disability, culture, and practical access needs."},
+    {"id": "records", "name": "Documentation and review", "description": "What is documented, where it is stored, retention or access controls, and how the SOP is reviewed."},
+    {"id": "training", "name": "Staff preparation", "description": "Training, supervision, and support for staff expected to carry out the procedure."}
+  ]
+}

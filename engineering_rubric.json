@@ -1,0 +1,18 @@
+{
+  "title": "Inferred engineering rubric for the stated Section 2 implementation requirement",
+  "official_status": "inferred; not Johan Brown Publishing's official rubric",
+  "max_points": 45,
+  "distribution_reasoning": "Points favor the core product outcome (evidence-preserving chapter generation), trustworthy audit/provenance, and resumable multi-agent orchestration. Smaller allocations go to provider testability, documentation, and clean packaging. The available prompt states the 45-point total but does not provide official per-item weights.",
+  "criteria": [
+    {"id": "sop_generation", "requirement": 1, "points": 8, "reason": "The generated chaptered SOP and provenance are the primary deliverable."},
+    {"id": "multi_agent_contracts", "requirement": 2, "points": 5, "reason": "Explicit bounded agent contracts make the workflow auditable and maintainable."},
+    {"id": "rag_four_corpora", "requirement": 3, "points": 5, "reason": "This is the explicit 5-point RAG allocation in the 45-point section; the four separate source domains and validity policy materially affect evidence quality."},
+    {"id": "deterministic_mock", "requirement": 4, "points": 3, "reason": "A deterministic provider makes the complete flow repeatable without credentials."},
+    {"id": "independent_audit", "requirement": 5, "points": 6, "reason": "An independent publication gate is essential to safe output handling."},
+    {"id": "checkpoint_resume", "requirement": 6, "points": 5, "reason": "Recovery and partial continuation prevent loss of completed work."},
+    {"id": "fault_injection", "requirement": 7, "points": 6, "reason": "Failure scenarios need executable regression coverage."},
+    {"id": "citation_security", "requirement": 8, "points": 3, "reason": "Prompt isolation and evidence support checks protect trust boundaries."},
+    {"id": "offline_real_extraction_tests", "requirement": 9, "points": 2, "reason": "Separate repeatable mock tests from opt-in live integrations and package checks."},
+    {"id": "documentation", "requirement": 10, "points": 2, "reason": "Accurate commands and disclosure make the package usable and honest."}
+  ]
+}

@@ -1,0 +1,6 @@
+# Convenience install for optional real retrieval + Groq integrations.
+# The offline mock workflow and test suite use the Python standard library.
+# Ranges are intentionally not advertised as a lock; dependency resolution was
+# blocked by package-index network access in the verification environment.
+-r requirements-rag.in
+-r requirements-groq.in

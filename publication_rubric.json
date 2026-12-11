@@ -1,0 +1,41 @@
+{
+  "title": "Configurable SOP publication audit (project default; not an external standard)",
+  "version": "2",
+  "publish_threshold": 85,
+  "requires_qualified_human_approval": true,
+  "required_chapters": [
+    "document_control", "purpose_scope", "principles_boundaries", "roles_responsibilities",
+    "intake_consent", "routine_support", "urgent_escalation", "referral_follow_up",
+    "privacy_records", "accessibility_inclusion", "training_supervision", "monitoring_review"
+  ],
+  "weights": {
+    "evidence_validity": 40,
+    "chapter_completeness": 20,
+    "safety_escalation": 20,
+    "current_authority": 10,
+    "structured_output": 10
+  },
+  "criteria": [
+    {"id":"evidence_validity","description":"Claim and section evidence has verbatim provenance, local retrieval membership and support checks.","weight":40,"anchors":{"full":"All checked claims and sections pass provenance/support heuristics.","partial":"Some unsupported or unverifiable claims; deductions proportional to failed checks.","zero":"No checkable evidence or pervasive unsupported content."},"required_evidence":"Every factual section and claim with source ID and quote.","validation":"Exact quote membership and lexical/polarity heuristic; this is not semantic entailment.","hard_fail":"Any invalid or unsupported citation blocks publication."},
+    {"id":"chapter_completeness","description":"All mandatory chapters are present and structured.","weight":20,"anchors":{"full":"All 12 configured chapters present.","partial":"Some required chapters or fields missing.","zero":"No complete SOP structure."},"required_evidence":"Chapter IDs, titles, sections and required fields.","validation":"Required chapter set and structure checks.","hard_fail":"Any missing mandatory chapter blocks publication."},
+    {"id":"safety_escalation","description":"Urgent escalation chapter includes supported operational content and no detected contradictory ordering.","weight":20,"anchors":{"full":"Complete supported chapter with no detected sequence conflict.","partial":"Incomplete or weakly supported safety content.","zero":"Missing or unusable safety content."},"required_evidence":"Cited urgent escalation instructions and source evidence.","validation":"Chapter presence, citation and deterministic sequence heuristics.","hard_fail":"Missing urgent chapter, unsupported instruction or detected emergency-sequence conflict blocks publication."},
+    {"id":"current_authority","description":"Cited evidence satisfies source authority, effective date, validity and jurisdiction rules.","weight":10,"anchors":{"full":"All cited sources pass configured policy.","partial":"Some metadata is unavailable or weak.","zero":"Cited sources are invalid or ineligible."},"required_evidence":"Corpus, authority/rank, publication/effective dates, jurisdiction, source version and supersession metadata.","validation":"Deterministic metadata policy checks.","hard_fail":"Synthetic, superseded, expired, future-dated, not-yet-valid, malformed-date, out-of-jurisdiction, or below-policy-authority sources block publication."},
+    {"id":"structured_output","description":"Machine-readable output is complete and free of required unresolved placeholders.","weight":10,"anchors":{"full":"All output matches schema and no mandatory placeholder remains.","partial":"Non-critical structure or metadata gaps.","zero":"Output cannot be parsed or contains mandatory unresolved fields."},"required_evidence":"Validated chapter JSON and checkpoint state.","validation":"Typed schema and placeholder checks.","hard_fail":"Malformed output, unresolved mandatory placeholders, or detected prompt injection in cited evidence blocks publication."}
+  ],
+  "hard_fail_conditions": [
+    "missing mandatory chapter",
+    "citation missing from global source catalog or same-chapter retrieved evidence",
+    "non-verbatim, unsupported, or injection-containing citation",
+    "synthetic, expired, future-dated, not-yet-valid, malformed-date, out-of-jurisdiction, superseded, or below-authority source cited",
+    "source catalog and local evidence metadata mismatch",
+    "detected cross-chapter contradiction or contradictory emergency sequencing",
+    "unresolved mandatory placeholder",
+    "independent audit failure"
+  ],
+  "human_approval_gate": "Qualified human approval must be recorded outside this prototype before real-world use or release.",
+  "publication_consequences": {
+    "hard_fail": "reject; publication is blocked regardless of numerical score",
+    "below_threshold_or_incomplete_evidence": "hold for correction and re-audit",
+    "threshold_met_without_hard_fails": "eligible for qualified human approval; the software does not publish or approve the SOP"
+  }
+}

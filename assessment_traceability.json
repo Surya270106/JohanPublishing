@@ -1,0 +1,43 @@
+{
+  "source": "User-pasted assessment brief; exact Google Form URL and full original wording were not supplied or recovered.",
+  "official_rubric_claim": false,
+  "sections": [
+    {"id":"section_1","points":30,"rag_points":5,"requirements":[
+      {"id":"1A","implementation":"docs/SECTION_1_DESIGN.md; workflow.py CHAPTERS/CHAPTER_DEPENDENCIES","tests":["test_rubric_totals_and_assessment_traceability"],"acceptance":"12 implemented chapters documented; 13-versus-12 exact comparison remains blocked by absent source."},
+      {"id":"1B","implementation":"docs/SECTION_1_DESIGN.md static/dynamic governance","tests":["test_rubric_totals_and_assessment_traceability"],"acceptance":"Source-of-truth, versioning, conflict and human-review rules documented without claiming external canonical-content code."},
+      {"id":"1C","implementation":"agents.py; workflow.py; audit.py; docs/SECTION_1_DESIGN.md","tests":["test_generate_only_audit_only_uses_saved_artifacts"],"acceptance":"Only implemented agent boundaries and deterministic handoffs are described."},
+      {"id":"1D.1-1D.3","implementation":"retrieval.py; ingest.py; agents.py; audit.py","tests":["test_form_uses_exact_four_corpus_categories","test_low_confidence_retrieval_abstains","test_superseded_and_out_of_jurisdiction_sources_are_filtered","test_reciprocal_rank_fusion_combines_dense_and_sparse_ranks"],"acceptance":"Four categories, authority/date/jurisdiction policy, routing, evidence gaps and offline lexical controls work; heavy real integration is separately skipped."},
+      {"id":"1E","implementation":"models.py; audit.py; publication_rubric.json; engineering_rubric.json","tests":["test_rubric_totals_and_assessment_traceability","test_incomplete_sop_is_never_publishable","test_synthetic_fixture_cannot_pass_publication_gate"],"acceptance":"100-point publication weights; separate 45-point inferred engineering rubric with exactly 5 RAG points; hard gates and human approval."},
+      {"id":"1F.1-1F.4","implementation":"agents.py context cap; workflow.py checkpoint/resume/repair","tests":["test_evidence_context_budget_keeps_whole_cited_chunks","test_interrupt_persists_progress_and_resume_skips_completed_chapters","test_resume_rejects_configuration_changes_before_retrieval","test_targeted_repair_only_regenerates_target_and_dependents","test_provider_timeout_exhaustion_preserves_later_chapters"],"acceptance":"Bounded context, fingerprint rejection, retry, continuation, targeted invalidation and artifact preservation."},
+      {"id":"1G","implementation":"__main__.py; MANUAL.md","tests":["test_generate_only_audit_only_resume_and_targeted_repair","test_ingest_exposes_source_version_and_supersedes_metadata"],"acceptance":"Actual implemented CLI modes and flags are documented and tested."},
+      {"id":"1H","implementation":"docs/ADR/ADR-0001 through ADR-0005","tests":["test_rubric_totals_and_assessment_traceability"],"acceptance":"Five decision records include context, options, decision, trade-offs and consequences."}
+    ]},
+    {"id":"section_2","points":45,"rag_points":5,"requirements":[
+      {"id":"2.1","implementation":"tests/test_assessment_scenarios.py; tests/test_workflow.py","tests":["test_truncated_provider_response_retries_and_later_chapters_complete","test_repeated_required_placeholder_is_retried_and_never_published","test_invalid_model_evidence_is_retried_and_never_written","test_low_confidence_retrieval_abstains","test_superseded_and_out_of_jurisdiction_sources_are_filtered","test_prompt_injection_text_is_not_valid_evidence","test_stale_approved_template_is_not_retrieved","test_provider_timeout_exhaustion_preserves_later_chapters","test_interrupt_persists_progress_and_resume_skips_completed_chapters","test_audit_rejection_does_not_stop_independent_chapters","test_retrieval_failure_is_recorded_and_later_chapters_complete","test_conflicting_sources_and_cross_chapter_claims_hard_fail","test_incomplete_sop_is_never_publishable"],"acceptance":"All 13 mandatory failure categories are exercised by deterministic local tests; see docs/ASSESSMENT_TRACEABILITY.md for expected behavior."},
+      {"id":"2.2-2.5","implementation":"submission/GOOGLE_FORM_ANSWERS.md; submission/DEMO_VIDEO_SCRIPT.md; scripts/package_release.py","tests":["test_package_contains_exact_full_commit_manifest_and_checksum","test_package_refuses_dirty_git_tree"],"acceptance":"Placeholders remain for user-owned URLs; packager embeds exact committed SHA only after user's local commit."},
+      {"id":"2.6-2.9","implementation":"README.md; MANUAL.md; docs/FINAL_VERIFICATION_REPORT.md; .env.example; requirements*.in","tests":["test_zip_extracts_and_runs_mock_cli_without_docmind_or_runtime_ml_deps","test_generate_only_audit_only_resume_and_targeted_repair"],"acceptance":"Commands/results and implemented/incomplete/provider disclosures reflect actual verification; dependency lock and live integrations remain limitations."}
+    ]},
+    {"id":"section_3","points":25,"requirements":[
+      {"id":"3A","implementation":"docs/SECTION_3_FAILURE_ANALYSIS.md","tests":["manual word-count check"],"acceptance":"Hypothetical continuation and artifact preservation within 250 words."},
+      {"id":"3B","implementation":"docs/SECTION_3_FAILURE_ANALYSIS.md","tests":["manual word-count check"],"acceptance":"Ordered root-cause plan within 250 words."},
+      {"id":"3C","implementation":"docs/SECTION_3_FAILURE_ANALYSIS.md","tests":["manual word-count check"],"acceptance":"Separate scoring systems and hard-fail publication decision within 200 words."},
+      {"id":"3D","implementation":"docs/SECTION_3_FAILURE_ANALYSIS.md","tests":["none; 100-run experiment not executed"],"acceptance":"Defines metrics and breakdowns without inventing values."}
+    ]}
+  ],
+  "section_2_fault_scenarios": [
+    {"number":1,"test":"test_truncated_provider_response_retries_and_later_chapters_complete"},
+    {"number":2,"test":"test_repeated_required_placeholder_is_retried_and_never_published"},
+    {"number":3,"test":"test_invalid_model_evidence_is_retried_and_never_written"},
+    {"number":4,"test":"test_low_confidence_retrieval_abstains"},
+    {"number":5,"test":"test_superseded_and_out_of_jurisdiction_sources_are_filtered"},
+    {"number":6,"test":"test_prompt_injection_text_is_not_valid_evidence"},
+    {"number":7,"test":"test_stale_approved_template_is_not_retrieved"},
+    {"number":8,"test":"test_provider_timeout_exhaustion_preserves_later_chapters"},
+    {"number":9,"test":"test_interrupt_persists_progress_and_resume_skips_completed_chapters"},
+    {"number":10,"test":"test_audit_rejection_does_not_stop_independent_chapters"},
+    {"number":11,"test":"test_retrieval_failure_is_recorded_and_later_chapters_complete"},
+    {"number":12,"test":"test_conflicting_sources_and_cross_chapter_claims_hard_fail"},
+    {"number":13,"test":"test_incomplete_sop_is_never_publishable"}
+  ],
+  "rubrics":{"assessment_section_2":{"total":45,"rag_points":5,"detailed_weights":"inferred, not official"},"sop_publication_audit":{"total":100,"separate":true}}
+}

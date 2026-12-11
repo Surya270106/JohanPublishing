@@ -1,0 +1,39 @@
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+
+# Python environments/cache
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local evidence, indexes, model downloads and generated artifacts
+workspace/
+output/
+demo_output/
+dist/
+models/
+model_cache/
+hf_cache/
+*.index
+*.faiss
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.onnx
+*.h5
+*.sqlite
+*.db
+*.log
+checkpoint.json
+
+# Personal/operator source data and archives
+sources/
+*.zip
+*.sha256
