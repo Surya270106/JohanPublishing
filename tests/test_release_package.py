@@ -13,6 +13,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED = (
+    ".github/workflows/ci.yml",
     "README.md", "MANUAL.md", ".env.example", "requirements-mock.txt", "requirements-rag.in",
     "requirements-groq.in", "requirements.txt", "publication_rubric.json",
     "mental_wellness_sop_pipeline/__init__.py", "mental_wellness_sop_pipeline/__main__.py",

@@ -66,7 +66,11 @@ python -m mental_wellness_sop_pipeline run --provider mock --retrieval lexical -
 
 `--repair-chapter` and `--regenerate` require `--resume`; they invalidate the selected target/dependents or all chapter artifacts and preserve old versions under `output/chapters/history/`. Fingerprints reject changes to provider/model/prompt settings, source-store content, jurisdiction, as-of date, chapter template/dependency, or rubric. Completed untouched chapter files are verified by SHA-256 and skipped. SIGINT/keyboard interruption writes checkpoint state; rerun with the same command plus `--resume`.
 
-`--max-attempts` must be positive. Each failed generation is retried up to the limit; after exhaustion, independent chapters continue. Failed/omitted chapter artifacts are excluded from the final structured SOP, and incomplete work cannot pass audit. CLI `run` exit codes: `0` workflow completed (the machine audit may still say reject/hold); `1` audit itself failed; `2` workflow partial/blocked. A reject/hold is reported in JSON and does not authorize publication. `audit`/`demo` print machine output and return normal command success unless an error occurs.
+`--max-attempts` must be positive. Each failed generation is retried up to the limit. An exhausted chapter remains `failed`; chapters with any prerequisite that is not `completed` become `blocked`, record the unmet IDs in `blocked_by`, and receive no retrieval or provider attempts. Other dependency branches continue. Failed and blocked IDs are returned separately. `workflow_status` is `completed` only when all 12 chapters complete, `partial` when some complete and others fail or block, and `blocked` when no chapter completes. Failed/omitted chapter artifacts are excluded from the final structured SOP, and incomplete work cannot pass audit.
+
+On compatible resume, completed chapters are skipped, failed chapters stay exhausted, and blocked chapters are rechecked against their prerequisites. Ordinary resume does not retry a failed chapter even if `--max-attempts` is increased. Use `--repair-chapter ID --resume` to reset that chapter and all transitive dependents; after the repaired prerequisite completes, those dependents become eligible. Unrelated chapters remain untouched. The workflow version is part of the run fingerprint, so checkpoints created before dependency enforcement are rejected and must be regenerated in a new output directory.
+
+CLI `run` exit codes: `0` workflow completed (the machine audit may still say reject/hold); `1` audit itself failed; `2` workflow partial/blocked. A reject/hold is reported in JSON and does not authorize publication. `audit`/`demo` print machine output and return normal command success unless an error occurs.
 
 Output directory: `chapters/<chapter-id>.json`, `chapters/history/`, `checkpoint.json`, `sop.json`, `SOP.md`, `audit.json`. Section/claim citations resolve to evidence filename, page, section where available, and source ID in Markdown. Every machine audit sets human approval required. `publish` means only that the configured machine gates passed; a qualified human must still approve. Mock fixtures are marked synthetic and must reject publication.
 
@@ -101,3 +105,7 @@ python scripts/package_release.py --output .\dist\mental_wellness_sop_pipeline.z
 ```
 
 It packages only the exact commit with `git archive`, adds `COMMIT_SHA.txt` and `RELEASE_MANIFEST.json`, validates the archive, and writes the `.sha256` sidecar. Run it after committing all intended changes and confirming the working tree is clean. Never publish secrets, personal source data, or downloaded model artifacts.
+
+## 7. Continuous integration
+
+`.github/workflows/ci.yml` runs on pushes to `main`, pull requests targeting `main`, and manual dispatch. It tests Python 3.11 and 3.12 on Ubuntu using mock requirements only, then runs `pip check`, `compileall`, and the complete unittest suite. It does not require credentials, live provider calls, or model downloads. Local test results do not imply that the GitHub Actions run has passed.

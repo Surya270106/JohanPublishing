@@ -4,7 +4,7 @@ A standalone Python pipeline that retrieves policy evidence, drafts a structured
 
 ## What the pipeline does
 
-For each chapter, the workflow selects eligible evidence from chapter-routed corpora, asks a provider for structured chapter output, validates its citations, and saves the chapter with an atomic checkpoint. It continues after chapter failures, can resume compatible runs, and audits the assembled SOP before returning a publication decision.
+For each chapter, the workflow selects eligible evidence from chapter-routed corpora, asks a provider for structured chapter output, validates its citations, and saves the chapter with an atomic checkpoint. It enforces chapter prerequisites, continues independent branches after failures, can resume compatible runs, and audits the assembled SOP before returning a publication decision.
 
 The built-in demo uses synthetic fixture records. It creates complete chapter artifacts, then the audit rejects publication because those sources are synthetic. This rejection is expected; the demo is not institutional or clinical guidance.
 
@@ -16,7 +16,7 @@ The built-in demo uses synthetic fixture records. It creates complete chapter ar
 - Deterministic `MockProvider` and a separately configured optional Groq provider.
 - Section- and claim-level citations with source ID, quote, filename, page, and section provenance where available.
 - Independent weighted publication audit with hard-fail gates.
-- Per-chapter checkpoints, bounded retries, resume fingerprints, targeted repair, and preservation of previous chapter artifacts.
+- Per-chapter checkpoints, prerequisite blocking, bounded retries, resume fingerprints, targeted repair, and preservation of previous chapter artifacts.
 
 ## Architecture
 
@@ -69,7 +69,9 @@ flowchart TD
     FINGERPRINT -->|Mismatch| REFUSE[Reject resume; preserve checkpoint]
     FINGERPRINT -->|Match| LOOP[Process pending chapters; skip completed]
     RESUME -- No --> LOOP
-    LOOP --> RESEARCH[Retrieve chapter evidence]
+    LOOP --> GATE{All prerequisites completed?}
+    GATE -- No --> BLOCKED[Persist blocked status and blocked_by; continue]
+    GATE -- Yes --> RESEARCH[Retrieve chapter evidence]
     RESEARCH --> EVIDENCE[Filter eligible evidence and instruction-like text]
     EVIDENCE --> WRITER[Generate structured chapter]
     WRITER --> VALIDATE[Validate schema and citation provenance]
@@ -79,6 +81,7 @@ flowchart TD
     VALIDATE -->|Valid| SAVE[Persist chapter artifact and checkpoint]
     SAVE --> MORE{More chapters?}
     FAILED --> MORE
+    BLOCKED --> MORE
     MORE -- Yes --> LOOP
     MORE -- No --> ASSEMBLE[Assemble completed chapters]
     ASSEMBLE --> MODE{Audit requested?}
@@ -95,7 +98,7 @@ flowchart TD
     ELIGIBLE --> HUMAN[Qualified human approval remains required]
 ```
 
-An exhausted chapter retry marks the run partial or blocked; unaffected chapter work continues. Resume rejects changed provider/model/prompt, evidence, jurisdiction, as-of date, template, or rubric fingerprints. A machine `publish` result means eligible for human review only.
+An exhausted chapter is `failed`; a chapter with any incomplete prerequisite is `blocked` without retrieval or provider attempts. Independent branches continue. The run is `completed` only when every chapter completes, `partial` when some complete and others fail or block, and `blocked` when none complete. Compatible resume rechecks blocked chapters but leaves exhausted failures unchanged; targeted repair resets its target and transitive dependents, allowing them to run once prerequisites complete. Resume rejects changed provider/model/prompt, evidence, jurisdiction, as-of date, template, rubric, or workflow-version fingerprints. A machine `publish` result means eligible for human review only.
 
 ## Retrieval and evidence
 
@@ -193,7 +196,9 @@ python -m unittest discover -s tests -v
 
 The suite covers deterministic generation, retrieval policy, citations, checkpoint/resume, CLI modes, failure injection, clean extraction, and packaging. `test_real_integrations.py` contains separate opt-in BGE/FAISS/BM25 and live Groq tests; those integrations are not part of the offline mock result and require packages, model weights, flags, and (for Groq) an API key.
 
-Latest local verification: 48 tests run, 46 passed, 2 skipped, 0 failed. The two skipped tests are the opt-in real BGE/FAISS/BM25 and live Groq checks; neither integration is claimed as verified.
+Latest local verification: 56 tests run, 54 passed, 2 skipped, 0 failed. The two skipped tests are the opt-in real BGE/FAISS/BM25 and live Groq checks; neither integration is claimed as verified.
+
+The GitHub Actions workflow is configured for Ubuntu with Python 3.11 and 3.12 on pushes to `main`, pull requests targeting `main`, and manual dispatch. It installs only `requirements-mock.txt`, checks dependencies, and compiles the application, tests, and scripts. It makes no provider calls and downloads no models. No GitHub Actions run has been claimed as passed from local verification.
 
 ## Project structure
 
@@ -203,6 +208,7 @@ mental_wellness_sop_pipeline/
 ├── tests/                           # Offline, extraction, packaging, and opt-in integrations
 ├── sample_sops/                     # Clearly synthetic structure example
 ├── sample_corpus_sources.json       # Synthetic demo evidence
+├── .github/workflows/ci.yml          # Offline CI on Python 3.11 and 3.12
 ├── docs/ARCHITECTURE.md             # Component and data-flow details
 ├── docs/ADR/                        # Five architecture decision records
 ├── docs/THIRD_PARTY_NOTICES.md

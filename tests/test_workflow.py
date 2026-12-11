@@ -9,10 +9,11 @@ import tempfile
 import unittest
 
 from mental_wellness_sop_pipeline.audit import CitationValidator, run_audit
-from mental_wellness_sop_pipeline.models import WriterInput
+from mental_wellness_sop_pipeline.models import ChapterSpec, WriterInput
 from mental_wellness_sop_pipeline.providers import MockProvider
 from mental_wellness_sop_pipeline.retrieval import CORPORA, CorpusPolicy, CorpusRegistry, SourceRecord
-from mental_wellness_sop_pipeline.workflow import CHAPTERS, WorkflowInterrupted, run_sop
+from mental_wellness_sop_pipeline import workflow
+from mental_wellness_sop_pipeline.workflow import CHAPTERS, CHAPTER_DEPENDENCIES, WorkflowInterrupted, run_sop
 
 
 def source(source_id="src-1", text="The coordinator escalates immediate safety concerns to the on-call safety lead.",
@@ -39,12 +40,15 @@ class BadProvider:
 
     def __init__(self, mode, chapter_id=None):
         self.mode, self.chapter_id, self.calls = mode, chapter_id, 0
+        self.chapter_ids = []
+        self.failed_chapter_ids = {chapter_id} if chapter_id else set()
 
     def generate_chapter(self, request):
         self.calls += 1
+        self.chapter_ids.append(request.chapter.id)
         if self.mode == "interrupt" and self.calls == 2:
             raise WorkflowInterrupted("simulated interruption")
-        if self.mode == "provider_error" and request.chapter.id == self.chapter_id:
+        if self.mode == "provider_error" and request.chapter.id in self.failed_chapter_ids:
             raise RuntimeError("injected provider error")
         if self.mode == "malformed" and request.chapter.id == self.chapter_id:
             return {"chapter": request.chapter.id, "claims": "not-a-list"}
@@ -97,28 +101,31 @@ class WorkflowTests(unittest.TestCase):
 
     def test_malformed_output_is_retried_and_failed_chapter_does_not_erase_others(self):
         with tempfile.TemporaryDirectory() as tmp:
-            provider = BadProvider("malformed", CHAPTERS[1].id)
+            provider = BadProvider("malformed", "routine_support")
             result = self.run_in(Path(tmp), provider=provider, max_attempts=2)
             chapter_files = list((Path(tmp) / "chapters").glob("*.json"))
-            self.assertEqual(len(chapter_files), len(CHAPTERS) - 1)
+            self.assertEqual(len(chapter_files), len(CHAPTERS) - 4)
             self.assertEqual(result["workflow_status"], "partial")
-            self.assertEqual(provider.calls, len(CHAPTERS) + 1)
+            self.assertEqual(provider.calls, 10)
+            self.assertEqual(result["failed_chapters"], ["routine_support"])
+            self.assertEqual(set(result["blocked_chapters"]),
+                             {"urgent_escalation", "referral_follow_up", "monitoring_review"})
 
     def test_provider_failure_retries_with_bounded_attempts_and_continues(self):
         with tempfile.TemporaryDirectory() as tmp:
-            provider = BadProvider("provider_error", CHAPTERS[0].id)
+            provider = BadProvider("provider_error", "routine_support")
             result = self.run_in(Path(tmp), provider=provider, max_attempts=3)
             checkpoint = json.loads((Path(tmp) / "checkpoint.json").read_text(encoding="utf-8"))
-            self.assertEqual(checkpoint["chapters"][CHAPTERS[0].id]["attempts"], 3)
-            self.assertEqual(len(list((Path(tmp) / "chapters").glob("*.json"))), len(CHAPTERS) - 1)
+            self.assertEqual(checkpoint["chapters"]["routine_support"]["attempts"], 3)
+            self.assertEqual(len(list((Path(tmp) / "chapters").glob("*.json"))), len(CHAPTERS) - 4)
             self.assertEqual(result["workflow_status"], "partial")
 
     def test_invalid_model_evidence_is_retried_and_never_written(self):
         with tempfile.TemporaryDirectory() as tmp:
-            provider = BadProvider("invalid_evidence", CHAPTERS[0].id)
+            provider = BadProvider("invalid_evidence", "routine_support")
             result = self.run_in(Path(tmp), provider=provider, max_attempts=2)
             self.assertEqual(result["workflow_status"], "partial")
-            self.assertFalse((Path(tmp) / "chapters" / f"{CHAPTERS[0].id}.json").exists())
+            self.assertFalse((Path(tmp) / "chapters" / "routine_support.json").exists())
 
     def test_prompt_injection_text_is_not_valid_evidence(self):
         validator = CitationValidator()
@@ -201,11 +208,161 @@ class WorkflowTests(unittest.TestCase):
 
     def test_retrieval_failure_is_recorded_and_later_chapters_complete(self):
         with tempfile.TemporaryDirectory() as tmp:
-            result = self.run_in(Path(tmp), retriever=StaticRetriever(fail_on=CHAPTERS[0].scope), max_attempts=2)
+            result = self.run_in(Path(tmp), retriever=StaticRetriever(fail_on=CHAPTERS[5].scope), max_attempts=2)
             self.assertEqual(result["workflow_status"], "partial")
             checkpoint = json.loads((Path(tmp) / "checkpoint.json").read_text(encoding="utf-8"))
-            self.assertEqual(checkpoint["chapters"][CHAPTERS[0].id]["status"], "failed")
-            self.assertEqual(len(list((Path(tmp) / "chapters").glob("*.json"))), len(CHAPTERS) - 1)
+            self.assertEqual(checkpoint["chapters"]["routine_support"]["status"], "failed")
+            self.assertEqual(checkpoint["chapters"]["urgent_escalation"]["status"], "blocked")
+            self.assertEqual(checkpoint["chapters"]["privacy_records"]["status"], "completed")
+            self.assertEqual(len(list((Path(tmp) / "chapters").glob("*.json"))), len(CHAPTERS) - 4)
+
+    def test_dependency_graph_rejects_missing_unknown_self_and_out_of_order_edges(self):
+        first, second = ChapterSpec("first", "First", "scope"), ChapterSpec("second", "Second", "scope")
+        invalid_graphs = (
+            ("not-a-mapping", "mapping"),
+            ({"first": ()}, "[Ee]very chapter"),
+            ({"first": (), "second": ("missing",)}, "[Uu]nknown dependency"),
+            ({"first": (), "second": (None,)}, "chapter ID strings"),
+            ({"first": ("first",), "second": ()}, "itself"),
+            ({"first": ("second",), "second": ()}, "before its dependents"),
+            ({"first": (), "second": (), "extra": ()}, "unknown chapters"),
+            ({"first": "second", "second": ()}, "list or tuple"),
+        )
+        validate = getattr(workflow, "validate_chapter_dependencies", None)
+        self.assertTrue(callable(validate), "workflow must expose dependency graph validation")
+        for graph, message in invalid_graphs:
+            with self.subTest(graph=graph), self.assertRaisesRegex(ValueError, message):
+                validate((first, second), graph)
+        validate(CHAPTERS, CHAPTER_DEPENDENCIES)
+
+    def test_failed_prerequisite_blocks_dependents_and_independent_chapters_continue(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            provider = BadProvider("provider_error", "routine_support")
+            result = self.run_in(Path(tmp), provider=provider, max_attempts=2)
+            checkpoint = json.loads((Path(tmp) / "checkpoint.json").read_text(encoding="utf-8"))
+            chapters = checkpoint["chapters"]
+            self.assertEqual(chapters["routine_support"]["status"], "failed")
+            self.assertEqual(chapters["urgent_escalation"]["status"], "blocked")
+            self.assertEqual(chapters["urgent_escalation"]["blocked_by"], ["routine_support"])
+            self.assertIn("prerequisite", chapters["urgent_escalation"]["error"].lower())
+            self.assertEqual(chapters["referral_follow_up"]["status"], "blocked")
+            self.assertEqual(chapters["monitoring_review"]["status"], "blocked")
+            self.assertTrue(all(chapters[cid]["attempts"] == 0 for cid in
+                                ("urgent_escalation", "referral_follow_up", "monitoring_review")))
+            for chapter_id in ("privacy_records", "accessibility_inclusion", "training_supervision"):
+                self.assertEqual(chapters[chapter_id]["status"], "completed")
+            self.assertTrue({"urgent_escalation", "referral_follow_up", "monitoring_review"}.isdisjoint(
+                provider.chapter_ids))
+            self.assertEqual(result["failed_chapters"], ["routine_support"])
+            self.assertEqual(set(result["blocked_chapters"]),
+                             {"urgent_escalation", "referral_follow_up", "monitoring_review"})
+            self.assertNotEqual(result["audit"]["publication_decision"], "publish")
+            audited = self.run_in(Path(tmp), mode="audit-only")
+            self.assertEqual(audited["failed_chapters"], ["routine_support"])
+            self.assertEqual(set(audited["blocked_chapters"]),
+                             {"urgent_escalation", "referral_follow_up", "monitoring_review"})
+
+    def test_no_completed_chapters_returns_blocked_workflow_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            provider = BadProvider("provider_error", "document_control")
+            result = self.run_in(Path(tmp), provider=provider, max_attempts=1)
+            self.assertEqual(result["workflow_status"], "blocked")
+            self.assertEqual(result["completed_chapters"], 0)
+            self.assertEqual(result["failed_chapters"], ["document_control"])
+            self.assertEqual(len(result["blocked_chapters"]), len(CHAPTERS) - 1)
+            self.assertEqual(result["audit"]["publication_decision"], "reject")
+
+    def test_repair_releases_blocked_dependents_without_regenerating_independent_chapters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            failed = BadProvider("provider_error", "routine_support")
+            self.run_in(root, provider=failed, max_attempts=2)
+            checkpoint_path = root / "checkpoint.json"
+            before = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+            independent_hashes = {cid: before["chapters"][cid]["artifact_sha256"]
+                                  for cid in ("privacy_records", "accessibility_inclusion", "training_supervision")}
+
+            provider = BadProvider("ok")
+            result = self.run_in(root, provider=provider, resume=True, max_attempts=2,
+                                 repair_chapter="routine_support")
+            final = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+            self.assertEqual(provider.chapter_ids,
+                             ["routine_support", "urgent_escalation", "referral_follow_up", "monitoring_review"])
+            self.assertTrue(all(info["status"] == "completed" for info in final["chapters"].values()))
+            self.assertTrue(all(final["chapters"][cid]["artifact_sha256"] == digest
+                                for cid, digest in independent_hashes.items()))
+            self.assertEqual(final["workflow_status"], "completed")
+            self.assertEqual(result["blocked_chapters"], [])
+            self.assertEqual(result["failed_chapters"], [])
+            self.assertEqual(result["audit_status"], "completed")
+            self.assertEqual(len(json.loads((root / "sop.json").read_text(encoding="utf-8"))["chapters"]), 12)
+
+    def test_ordinary_resume_does_not_retry_exhausted_failures_or_call_blocked_chapters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            failing = BadProvider("provider_error", "routine_support")
+            self.run_in(root, provider=failing, max_attempts=1)
+            retry = BadProvider("ok")
+            result = self.run_in(root, provider=retry, resume=True, max_attempts=4)
+            checkpoint = json.loads((root / "checkpoint.json").read_text(encoding="utf-8"))
+            self.assertEqual(retry.chapter_ids, [])
+            self.assertEqual(checkpoint["chapters"]["routine_support"]["attempts"], 1)
+            self.assertEqual(checkpoint["chapters"]["routine_support"]["status"], "failed")
+            self.assertEqual(checkpoint["chapters"]["urgent_escalation"]["status"], "blocked")
+            self.assertIn("routine_support", checkpoint["chapters"]["urgent_escalation"]["blocked_by"])
+            self.assertEqual(result["workflow_status"], "partial")
+
+    def test_targeted_repair_does_not_retry_unrelated_failed_chapters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            failed = BadProvider("provider_error", "routine_support")
+            failed.failed_chapter_ids.add("privacy_records")
+            self.run_in(root, provider=failed, max_attempts=1)
+            checkpoint_path = root / "checkpoint.json"
+            before = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+            privacy_before = before["chapters"]["privacy_records"].copy()
+            independent_ids = ("document_control", "purpose_scope", "principles_boundaries",
+                               "roles_responsibilities", "intake_consent", "accessibility_inclusion",
+                               "training_supervision")
+            independent_hashes = {cid: before["chapters"][cid]["artifact_sha256"]
+                                  for cid in independent_ids}
+            self.assertEqual(privacy_before["status"], "failed")
+            self.assertEqual(privacy_before["attempts"], 1)
+
+            provider = BadProvider("ok")
+            result = self.run_in(root, provider=provider, resume=True, max_attempts=2,
+                                 repair_chapter="routine_support")
+            after = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+
+            self.assertEqual(provider.chapter_ids,
+                             ["routine_support", "urgent_escalation", "referral_follow_up"])
+            self.assertEqual(after["chapters"]["privacy_records"], privacy_before)
+            self.assertTrue(all(after["chapters"][cid]["artifact_sha256"] == digest
+                                for cid, digest in independent_hashes.items()))
+            self.assertEqual(after["chapters"]["routine_support"]["status"], "completed")
+            self.assertTrue(all(after["chapters"][cid]["status"] == "completed"
+                                for cid in ("urgent_escalation", "referral_follow_up")))
+            self.assertEqual(after["chapters"]["monitoring_review"]["status"], "blocked")
+            self.assertEqual(after["chapters"]["monitoring_review"]["blocked_by"], ["privacy_records"])
+            self.assertEqual(result["failed_chapters"], ["privacy_records"])
+            self.assertEqual(result["blocked_chapters"], ["monitoring_review"])
+            self.assertEqual(result["audit_status"], "completed")
+            self.assertNotEqual(result["audit"]["publication_decision"], "publish")
+
+    def test_full_regeneration_retries_failed_chapters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            failed = BadProvider("provider_error", "routine_support")
+            failed.failed_chapter_ids.add("privacy_records")
+            self.run_in(root, provider=failed, max_attempts=1)
+
+            provider = BadProvider("ok")
+            result = self.run_in(root, provider=provider, resume=True, max_attempts=1, regenerate=True)
+
+            self.assertEqual(provider.chapter_ids, [chapter.id for chapter in CHAPTERS])
+            checkpoint = json.loads((root / "checkpoint.json").read_text(encoding="utf-8"))
+            self.assertTrue(all(info["status"] == "completed" for info in checkpoint["chapters"].values()))
+            self.assertEqual(result["workflow_status"], "completed")
 
 
 if __name__ == "__main__":

@@ -203,12 +203,13 @@ class AssessmentScenarioTests(unittest.TestCase):
 
     def test_truncated_provider_response_retries_and_later_chapters_complete(self):
         with tempfile.TemporaryDirectory() as tmp:
-            provider = FaultProvider("truncated", CHAPTERS[1].id)
+            provider = FaultProvider("truncated", "routine_support")
             result = run_sop(StaticRetriever(), provider, Path(tmp), max_attempts=2, as_of=AS_OF)
-            self.assertEqual(provider.calls, len(CHAPTERS) + 1)
+            self.assertEqual(provider.calls, 10)
             self.assertEqual(result["workflow_status"], "partial")
-            self.assertFalse((Path(tmp) / "chapters" / f"{CHAPTERS[1].id}.json").exists())
-            self.assertTrue((Path(tmp) / "chapters" / f"{CHAPTERS[2].id}.json").exists())
+            self.assertFalse((Path(tmp) / "chapters" / "routine_support.json").exists())
+            self.assertFalse((Path(tmp) / "chapters" / "urgent_escalation.json").exists())
+            self.assertTrue((Path(tmp) / "chapters" / "privacy_records.json").exists())
 
     def test_groq_provider_bounds_output_and_rejects_truncated_json(self):
         from mental_wellness_sop_pipeline.providers import GroqProvider
@@ -233,20 +234,21 @@ class AssessmentScenarioTests(unittest.TestCase):
 
     def test_repeated_required_placeholder_is_retried_and_never_published(self):
         with tempfile.TemporaryDirectory() as tmp:
-            provider = FaultProvider("placeholder", CHAPTERS[1].id)
+            provider = FaultProvider("placeholder", "routine_support")
             result = run_sop(StaticRetriever(), provider, Path(tmp), max_attempts=2, as_of=AS_OF)
             self.assertEqual(result["workflow_status"], "partial")
-            self.assertFalse((Path(tmp) / "chapters" / f"{CHAPTERS[1].id}.json").exists())
+            self.assertFalse((Path(tmp) / "chapters" / "routine_support.json").exists())
             self.assertNotEqual(result["audit"]["publication_decision"], "publish")
 
     def test_provider_timeout_exhaustion_preserves_later_chapters(self):
         with tempfile.TemporaryDirectory() as tmp:
-            provider = FaultProvider("timeout", CHAPTERS[0].id)
+            provider = FaultProvider("timeout", "routine_support")
             result = run_sop(StaticRetriever(), provider, Path(tmp), max_attempts=2, as_of=AS_OF)
             checkpoint = json.loads((Path(tmp) / "checkpoint.json").read_text(encoding="utf-8"))
-            self.assertEqual(checkpoint["chapters"][CHAPTERS[0].id]["attempts"], 2)
-            self.assertEqual(checkpoint["chapters"][CHAPTERS[0].id]["status"], "failed")
-            self.assertTrue((Path(tmp) / "chapters" / f"{CHAPTERS[1].id}.json").exists())
+            self.assertEqual(checkpoint["chapters"]["routine_support"]["attempts"], 2)
+            self.assertEqual(checkpoint["chapters"]["routine_support"]["status"], "failed")
+            self.assertEqual(checkpoint["chapters"]["urgent_escalation"]["status"], "blocked")
+            self.assertTrue((Path(tmp) / "chapters" / "privacy_records.json").exists())
             self.assertEqual(result["workflow_status"], "partial")
 
     def test_audit_rejection_does_not_stop_independent_chapters(self):
@@ -324,6 +326,18 @@ class AssessmentScenarioTests(unittest.TestCase):
             artifact = root / "chapters" / f"{CHAPTERS[0].id}.json"
             artifact.write_text("{}", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "artifact hash"):
+                run_sop(StaticRetriever(), MockProvider(), root, resume=True, as_of=AS_OF)
+
+    def test_resume_rejects_checkpoint_without_workflow_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_sop(StaticRetriever(), MockProvider(), root, as_of=AS_OF)
+            checkpoint_path = root / "checkpoint.json"
+            checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+            self.assertIn("workflow_version", checkpoint["run_fingerprint"]["inputs"])
+            checkpoint["run_fingerprint"]["inputs"].pop("workflow_version")
+            checkpoint_path.write_text(json.dumps(checkpoint), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "fingerprint"):
                 run_sop(StaticRetriever(), MockProvider(), root, resume=True, as_of=AS_OF)
 
     def test_targeted_repair_only_regenerates_target_and_dependents(self):

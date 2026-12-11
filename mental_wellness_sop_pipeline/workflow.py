@@ -30,6 +30,7 @@ CHAPTERS = (
     ChapterSpec("monitoring_review", "Monitoring and review", "incident review, quality monitoring, ownership, review cadence, and change control"),
 )
 CHAPTER_TEMPLATE_VERSION = "2"
+WORKFLOW_VERSION = "2"
 CHAPTER_DEPENDENCIES = {
     "document_control": (),
     "purpose_scope": ("document_control",),
@@ -46,6 +47,39 @@ CHAPTER_DEPENDENCIES = {
                           "urgent_escalation", "referral_follow_up", "privacy_records",
                           "accessibility_inclusion", "training_supervision"),
 }
+
+
+def validate_chapter_dependencies(chapters=None, dependencies=None) -> None:
+    """Reject dependency definitions that cannot be scheduled in chapter order."""
+    chapters = CHAPTERS if chapters is None else chapters
+    dependencies = CHAPTER_DEPENDENCIES if dependencies is None else dependencies
+    if not isinstance(dependencies, dict):
+        raise ValueError("Chapter dependencies must be a mapping.")
+    chapter_ids = [chapter.id for chapter in chapters]
+    if any(not isinstance(chapter_id, str) or not chapter_id for chapter_id in dependencies):
+        raise ValueError("Dependency chapter IDs must be non-empty strings.")
+    known = set(chapter_ids)
+    if len(known) != len(chapter_ids):
+        raise ValueError("Chapter IDs must be unique.")
+    missing = known - set(dependencies)
+    if missing:
+        raise ValueError("Every chapter must have a dependency entry.")
+    extra = set(dependencies) - known
+    if extra:
+        raise ValueError(f"Dependency entries reference unknown chapters: {', '.join(sorted(extra))}.")
+    order = {chapter_id: index for index, chapter_id in enumerate(chapter_ids)}
+    for chapter_id, prerequisites in dependencies.items():
+        if not isinstance(prerequisites, (list, tuple)):
+            raise ValueError(f"Dependencies for {chapter_id} must be a list or tuple of chapter IDs.")
+        if any(not isinstance(prerequisite, str) or not prerequisite for prerequisite in prerequisites):
+            raise ValueError(f"Dependencies for {chapter_id} must use non-empty chapter ID strings.")
+        if chapter_id in prerequisites:
+            raise ValueError(f"Chapter {chapter_id} cannot depend on itself.")
+        for prerequisite in prerequisites:
+            if prerequisite not in known:
+                raise ValueError(f"Unknown dependency {prerequisite!r} for chapter {chapter_id}.")
+            if order[prerequisite] >= order[chapter_id]:
+                raise ValueError(f"Prerequisite {prerequisite} must appear before its dependents.")
 
 
 class WorkflowInterrupted(Exception):
@@ -144,6 +178,7 @@ def _run_fingerprint(retriever, provider, jurisdiction, as_of, rubric_path):
               "timeout": getattr(provider, "timeout", None),
               "temperature": getattr(provider, "temperature", None),
               "max_output_tokens": getattr(provider, "max_output_tokens", None),
+              "workflow_version": WORKFLOW_VERSION,
               "source_store_sha256": _source_store_fingerprint(retriever),
               "jurisdiction": jurisdiction, "as_of": as_of.isoformat(),
               "chapter_template_version": CHAPTER_TEMPLATE_VERSION,
@@ -187,13 +222,19 @@ def run_sop(retriever, provider, output_dir: Path, resume: bool = False, max_att
         raise ValueError("max_attempts must be at least 1.")
     if mode not in {"both", "generate-only", "audit-only"}:
         raise ValueError("mode must be both, generate-only, or audit-only.")
+    validate_chapter_dependencies()
     root = Path(output_dir)
     root.mkdir(parents=True, exist_ok=True)
     if mode == "audit-only":
         audit = audit_package(root / "sop.json", rubric_path=rubric_path)
         package = json.loads((root / "sop.json").read_text(encoding="utf-8"))
+        checkpoint_path = root / "checkpoint.json"
+        chapter_states = (json.loads(checkpoint_path.read_text(encoding="utf-8")).get("chapters", {})
+                          if checkpoint_path.exists() else {})
         return {"provider": None, "workflow_status": "not_run", "audit_status": "completed",
-                "completed_chapters": len(package.get("chapters", [])), "failed_chapters": [],
+                "completed_chapters": len(package.get("chapters", [])),
+                "failed_chapters": [cid for cid, info in chapter_states.items() if info.get("status") == "failed"],
+                "blocked_chapters": [cid for cid, info in chapter_states.items() if info.get("status") == "blocked"],
                 "audit": audit, "output_dir": str(root)}
 
     chapter_dir = root / "chapters"
@@ -216,7 +257,8 @@ def run_sop(retriever, provider, output_dir: Path, resume: bool = False, max_att
             raise ValueError("Cannot resume because checkpoint.json does not exist.")
         state = {"schema_version": 2, "provider": provider.provider_name,
                  "run_fingerprint": fingerprint,
-                 "chapters": {spec.id: {"status": "pending", "attempts": 0, "artifact_sha256": None}
+                 "chapters": {spec.id: {"status": "pending", "attempts": 0, "artifact_sha256": None,
+                                         "blocked_by": []}
                               for spec in CHAPTERS}}
     state["run_fingerprint"] = fingerprint
     if repair_chapter:
@@ -231,7 +273,7 @@ def run_sop(retriever, provider, output_dir: Path, resume: bool = False, max_att
         targets = set()
     for chapter_id in targets:
         state["chapters"][chapter_id].update({"status": "pending", "attempts": 0,
-                                             "error": None, "artifact_sha256": None})
+                                             "error": None, "artifact_sha256": None, "blocked_by": []})
 
     research_agent, writer_agent, validator = ResearchAgent(retriever), WriterAgent(provider), EvidenceValidationAgent()
     _atomic_json(checkpoint_path, state)
@@ -240,7 +282,16 @@ def run_sop(retriever, provider, output_dir: Path, resume: bool = False, max_att
         artifact_path = chapter_dir / f"{spec.id}.json"
         if entry.get("status") == "completed":
             continue
-        entry["status"] = "running"
+        if resume and entry.get("status") == "failed" and spec.id not in targets:
+            continue
+        blocked_by = [chapter_id for chapter_id in CHAPTER_DEPENDENCIES[spec.id]
+                      if state["chapters"].get(chapter_id, {}).get("status") != "completed"]
+        if blocked_by:
+            entry.update({"status": "blocked", "blocked_by": blocked_by,
+                          "error": f"Prerequisites are not completed: {', '.join(blocked_by)}."})
+            _atomic_json(checkpoint_path, state)
+            continue
+        entry.update({"status": "running", "blocked_by": [], "error": None})
         for attempt in range(entry.get("attempts", 0) + 1, max_attempts + 1):
             entry["attempts"] = attempt
             _atomic_json(checkpoint_path, state)
@@ -260,6 +311,7 @@ def run_sop(retriever, provider, output_dir: Path, resume: bool = False, max_att
                         shutil.copy2(artifact_path, history)
                 _atomic_json(artifact_path, chapter)
                 entry.update({"status": "completed", "error": None,
+                              "blocked_by": [],
                               "artifact_sha256": hashlib.sha256(artifact_path.read_bytes()).hexdigest()})
                 break
             except (WorkflowInterrupted, KeyboardInterrupt):
@@ -303,5 +355,6 @@ def run_sop(retriever, provider, output_dir: Path, resume: bool = False, max_att
     (root / "SOP.md").write_text(_render_markdown(chapters), encoding="utf-8")
     return {"provider": provider.provider_name, "workflow_status": status,
             "audit_status": audit_status, "completed_chapters": len(chapters),
-            "failed_chapters": [cid for cid, info in state["chapters"].items() if info["status"] != "completed"],
+            "failed_chapters": [cid for cid, info in state["chapters"].items() if info["status"] == "failed"],
+            "blocked_chapters": [cid for cid, info in state["chapters"].items() if info["status"] == "blocked"],
             "audit": audit, "output_dir": str(root)}
